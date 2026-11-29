@@ -1,0 +1,29 @@
+# Kompilacja .NET
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+
+# Baza danych SQLite (dane lokalne nie commitujemy). Tylko katalog główny repozytorium —
+# katalog HomeBudgetManager.Core/Data zawiera kod, nie ignorować go!
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Logi
+/logs/
+*.log
+
+# System operacyjny
+Thumbs.db
+.DS_Store
+desktop.ini
