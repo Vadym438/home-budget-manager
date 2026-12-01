@@ -13,7 +13,7 @@ public sealed class SavingsGoal
 
     /// <summary>Konstruktor z danymi biznesowymi.</summary>
     /// <exception cref="ArgumentException">Gdy kwota docelowa nie jest dodatnia.</exception>
-    public SavingsGoal(string name, Money targetAmount, DateTime? deadline = null, int? walletId = null)
+    public SavingsGoal(string name, Money targetAmount, DateTime? deadline = null)
     {
         ArgumentNullException.ThrowIfNull(targetAmount);
         if (targetAmount.Value <= 0m)
@@ -24,7 +24,6 @@ public sealed class SavingsGoal
         Name = name;
         TargetAmount = targetAmount;
         Deadline = deadline?.Date;
-        WalletId = walletId;
     }
 
     /// <summary>Identyfikator w bazie danych.</summary>
@@ -44,9 +43,6 @@ public sealed class SavingsGoal
 
     /// <summary>Czy cel ma wyznaczony termin realizacji.</summary>
     public bool HasDeadline => Deadline.HasValue;
-
-    /// <summary>Opcjonalny portfel, z którego pochodzą wpłaty.</summary>
-    public int? WalletId { get; set; }
 
     /// <summary>Czy cel został osiągnięty.</summary>
     public bool IsCompleted { get; set; }

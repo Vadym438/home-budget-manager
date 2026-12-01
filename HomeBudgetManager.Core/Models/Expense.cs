@@ -29,4 +29,11 @@ public sealed class Expense : Transaction
         ArgumentNullException.ThrowIfNull(wallet);
         wallet.Apply(Amount, Sign);
     }
+
+    /// <inheritdoc />
+    public override void RevertFrom(Wallet wallet)
+    {
+        ArgumentNullException.ThrowIfNull(wallet);
+        wallet.Apply(Amount, -Sign);
+    }
 }

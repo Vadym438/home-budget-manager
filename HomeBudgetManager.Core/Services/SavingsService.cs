@@ -1,27 +1,25 @@
-using HomeBudgetManager.Core.Common;
 using HomeBudgetManager.Core.Data;
 using HomeBudgetManager.Core.Models;
 
 namespace HomeBudgetManager.Core.Services;
 
 /// <summary>
-/// Usługa celów oszczędnościowych: obsługa wpłat oraz zestawienia stanu celów.
-/// Wpłata jest zapisywana przez repozytorium w jednej transakcji.
+/// Usługa celów oszczędnościowych: zakładanie celów, obsługa wpłat
+/// i zestawienie stanu zgromadzonych środków.
 /// </summary>
 public sealed class SavingsService
 {
-    private readonly SavingsGoalRepository _goals;
-    private readonly ValidationService _validation;
+    private readonly Repository _repository;
 
     /// <summary>Tworzy usługę celów oszczędnościowych.</summary>
-    public SavingsService(SavingsGoalRepository goals, ValidationService validation)
+    public SavingsService(Repository repository)
     {
-        ArgumentNullException.ThrowIfNull(goals);
-        ArgumentNullException.ThrowIfNull(validation);
-
-        _goals = goals;
-        _validation = validation;
+        ArgumentNullException.ThrowIfNull(repository);
+        _repository = repository;
     }
+
+    /// <summary>Zestawienie stanu wszystkich celów oszczędnościowych.</summary>
+    public IReadOnlyList<SavingsGoal> GetGoals() => _repository.GetGoals();
 
     /// <summary>
     /// Tworzy nowy cel oszczędnościowy.
@@ -29,37 +27,46 @@ public sealed class SavingsService
     /// <param name="name">Nazwa celu — wymagana.</param>
     /// <param name="targetAmount">Kwota docelowa — musi być większa od zera.</param>
     /// <param name="deadline">Opcjonalny termin realizacji celu.</param>
-    /// <param name="walletId">Opcjonalny portfel, z którego pochodzą wpłaty.</param>
-    public OperationResult<SavingsGoal> AddGoal(
-        string name,
-        Money targetAmount,
-        DateTime? deadline = null,
-        int? walletId = null)
+    /// <exception cref="ArgumentException">Gdy nazwa lub kwota docelowa są nieprawidłowe.</exception>
+    public SavingsGoal AddGoal(string? name, Money? targetAmount, DateTime? deadline)
     {
-        var nameResult = _validation.ValidateText(name, required: true, maxLength: 120);
-        if (!nameResult.Success)
+        var cleanName = (name ?? string.Empty).Trim();
+        if (cleanName.Length == 0)
         {
-            return nameResult.PropagateError<SavingsGoal>();
+            throw new ArgumentException("Nazwa celu jest wymagana.", nameof(name));
         }
 
         if (targetAmount is null)
         {
-            return OperationResult<SavingsGoal>.Fail("Kwota docelowa jest wymagana.");
+            throw new ArgumentException("Kwota docelowa jest wymagana.", nameof(targetAmount));
         }
 
         if (targetAmount.Value <= 0m)
         {
-            return OperationResult<SavingsGoal>.Fail("Kwota docelowa musi być większa od zera.");
+            throw new ArgumentException("Kwota docelowa musi być większa od zera.", nameof(targetAmount));
         }
 
-        var goal = new SavingsGoal(nameResult.Value!, targetAmount, deadline, walletId);
-        var result = _goals.Insert(goal);
-        if (!result.Success)
+        return _repository.AddGoal(new SavingsGoal(cleanName, targetAmount, deadline));
+    }
+
+    /// <summary>Aktualizuje nazwę, kwotę docelową i termin celu.</summary>
+    public void UpdateGoal(SavingsGoal goal)
+    {
+        ArgumentNullException.ThrowIfNull(goal);
+
+        var cleanName = goal.Name.Trim();
+        if (cleanName.Length == 0)
         {
-            return result.PropagateError<SavingsGoal>();
+            throw new ArgumentException("Nazwa celu jest wymagana.", nameof(goal));
         }
 
-        return OperationResult<SavingsGoal>.Ok(result.Value!);
+        if (goal.TargetAmount.Value <= 0m)
+        {
+            throw new ArgumentException("Kwota docelowa musi być większa od zera.", nameof(goal));
+        }
+
+        goal.Name = cleanName;
+        _repository.UpdateGoal(goal);
     }
 
     /// <summary>
@@ -69,104 +76,30 @@ public sealed class SavingsService
     /// <param name="amount">Kwota wpłaty — musi być większa od zera.</param>
     /// <param name="contributedOn">Data wpłaty.</param>
     /// <param name="note">Opcjonalna notatka.</param>
-    public OperationResult<SavingsGoal> AddContribution(
-        int goalId,
-        Money amount,
-        DateTime contributedOn,
-        string? note = null)
+    /// <exception cref="ArgumentException">Gdy kwota wpłaty jest nieprawidłowa.</exception>
+    public SavingsGoal AddContribution(int goalId, Money? amount, DateTime contributedOn, string? note)
     {
         if (goalId <= 0)
         {
-            return OperationResult<SavingsGoal>.Fail("Nie wskazano celu oszczędnościowego.");
+            throw new ArgumentException("Nie wskazano celu oszczędnościowego.", nameof(goalId));
         }
 
         if (amount is null)
         {
-            return OperationResult<SavingsGoal>.Fail("Kwota wpłaty jest wymagana.");
+            throw new ArgumentException("Kwota wpłaty jest wymagana.", nameof(amount));
         }
 
         if (amount.Value <= 0m)
         {
-            return OperationResult<SavingsGoal>.Fail("Kwota wpłaty musi być większa od zera.");
+            throw new ArgumentException("Kwota wpłaty musi być większa od zera.", nameof(amount));
         }
 
-        var noteResult = _validation.ValidateText(note, required: false, maxLength: 500);
-        if (!noteResult.Success)
-        {
-            return noteResult.PropagateError<SavingsGoal>();
-        }
-
-        var contribution = new SavingsContribution(goalId, amount, contributedOn, noteResult.Value);
-        var result = _goals.AddContribution(contribution);
-        if (!result.Success)
-        {
-            return result.PropagateError<SavingsGoal>();
-        }
-
-        return OperationResult<SavingsGoal>.Ok(result.Value!);
-    }
-
-    /// <summary>Zestawienia stanu wszystkich celów oszczędnościowych.</summary>
-    /// <param name="onlyActive">
-    /// Gdy <c>true</c>, pomija cele już osiągnięte.
-    /// </param>
-    public OperationResult<IReadOnlyList<SavingsGoalSummary>> GetGoals(bool onlyActive = false)
-    {
-        var result = _goals.GetAll();
-        if (!result.Success)
-        {
-            return result.PropagateError<IReadOnlyList<SavingsGoalSummary>>();
-        }
-
-        var summaries = result.Value!
-            .Select(ToSummary)
-            .Where(summary => !onlyActive || !summary.IsCompleted)
-            .ToList();
-
-        return OperationResult<IReadOnlyList<SavingsGoalSummary>>.Ok(summaries);
-    }
-
-    /// <summary>Zestawienie stanu pojedynczego celu oszczędnościowego.</summary>
-    public OperationResult<SavingsGoalSummary> GetGoal(int goalId)
-    {
-        var result = _goals.GetById(goalId);
-        if (!result.Success)
-        {
-            return result.PropagateError<SavingsGoalSummary>();
-        }
-
-        if (result.Value is null)
-        {
-            return OperationResult<SavingsGoalSummary>.Fail($"Nie znaleziono celu o identyfikatorze {goalId}.");
-        }
-
-        return OperationResult<SavingsGoalSummary>.Ok(ToSummary(result.Value));
+        return _repository.AddContribution(new SavingsContribution(goalId, amount, contributedOn, note));
     }
 
     /// <summary>Historia wpłat na wskazany cel.</summary>
-    public OperationResult<IReadOnlyList<SavingsContribution>> GetContributions(int goalId)
-    {
-        var result = _goals.GetContributions(goalId);
-        if (!result.Success)
-        {
-            return result.PropagateError<IReadOnlyList<SavingsContribution>>();
-        }
+    public IReadOnlyList<SavingsContribution> GetContributions(int goalId) => _repository.GetContributions(goalId);
 
-        return OperationResult<IReadOnlyList<SavingsContribution>>.Ok(result.Value ?? new List<SavingsContribution>());
-    }
-
-    /// <summary>Buduje zestawienie stanu celu na podstawie encji.</summary>
-    private static SavingsGoalSummary ToSummary(SavingsGoal goal) => new()
-    {
-        GoalId = goal.Id,
-        Name = goal.Name,
-        Target = goal.TargetAmount,
-        Collected = goal.CurrentAmount,
-        Missing = goal.TargetAmount.Minus(goal.CurrentAmount),
-        ProgressPercent = goal.ProgressPercent,
-        IsCompleted = goal.IsCompleted,
-        IsDeadlineExceeded = goal.HasDeadline
-            && goal.Deadline!.Value.Date < DateTime.Today
-            && !goal.IsCompleted
-    };
+    /// <summary>Usuwa cel oszczędnościowy wraz z historią wpłat.</summary>
+    public void DeleteGoal(int goalId) => _repository.DeleteGoal(goalId);
 }

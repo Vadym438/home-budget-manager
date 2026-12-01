@@ -11,22 +11,21 @@ public enum CategoryKind
 }
 
 /// <summary>
-/// Wspólna baza kategorii. Klasa abstrakcyjna — wydatki i przychody mają osobne,
-/// dziedziczące typy (<see cref="ExpenseCategory"/>, <see cref="IncomeCategory"/>).
+/// Kategoria operacji finansowych. Jedna klasa z podziałem na wydatki
+/// i przychody — opisanym właściwością <see cref="Kind"/>.
 /// </summary>
-public abstract class Category
+public sealed class Category
 {
     /// <summary>Konstruktor bezargumentowy — używany przy mapowaniu wiersza z bazy.</summary>
-    protected Category()
+    public Category()
     {
     }
 
     /// <summary>Konstruktor z danymi biznesowymi.</summary>
-    protected Category(string name, int? parentId = null, string? color = null)
+    public Category(string name, CategoryKind kind)
     {
         Name = name;
-        ParentId = parentId;
-        Color = color;
+        Kind = kind;
     }
 
     /// <summary>Identyfikator w bazie danych.</summary>
@@ -35,17 +34,8 @@ public abstract class Category
     /// <summary>Nazwa kategorii.</summary>
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>Identyfikator kategorii nadrzędnej (podkategorii).</summary>
-    public int? ParentId { get; set; }
-
-    /// <summary>Kolor kategorii w interfejsie (np. <c>#1F6FEB</c>).</summary>
-    public string? Color { get; set; }
-
-    /// <summary>Czy kategoria została zarchiwizowana (ukryta, ale zachowana w historii).</summary>
-    public bool IsArchived { get; set; }
-
-    /// <summary>Rodzaj kategorii.</summary>
-    public abstract CategoryKind Kind { get; }
+    /// <summary>Rodzaj kategorii — wydatki albo przychody.</summary>
+    public CategoryKind Kind { get; set; } = CategoryKind.Expense;
 
     /// <inheritdoc />
     public override string ToString() => Name;

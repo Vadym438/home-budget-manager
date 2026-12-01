@@ -3,10 +3,10 @@ namespace HomeBudgetManager.Core.Models;
 /// <summary>Rodzaj transakcji finansowej.</summary>
 public enum TransactionKind
 {
-    /// <summary>Wydatek.</summary>
+    /// <summary>Wydatek — zmniejsza saldo portfela.</summary>
     Expense,
 
-    /// <summary>Przychód.</summary>
+    /// <summary>Przychód — zwiększa saldo portfela.</summary>
     Income
 }
 
@@ -51,10 +51,9 @@ public abstract class Transaction
     /// <summary>Krótki opis operacji.</summary>
     public string Description { get; set; } = string.Empty;
 
-    /// <summary>Dodatkowa notatka.</summary>
-    public string Note { get; set; } = string.Empty;
-
-    /// <summary>Znak wpływu na saldo: <c>-1</c> dla wydatku, <c>1</c> dla przychodu.</summary>
+    /// <summary>
+    /// Znak wpływu na saldo: <c>-1</c> dla wydatku, <c>1</c> dla przychodu.
+    /// </summary>
     public abstract int Sign { get; }
 
     /// <summary>Rodzaj transakcji.</summary>
@@ -65,6 +64,12 @@ public abstract class Transaction
     /// do typu bazowego, zachowuje się zgodnie z typem konkretnym obiektu.
     /// </summary>
     public abstract void ApplyTo(Wallet wallet);
+
+    /// <summary>
+    /// Odwraca wpływ transakcji na saldo portfela — używane przy poprawce
+    /// oraz przy usuwaniu operacji.
+    /// </summary>
+    public abstract void RevertFrom(Wallet wallet);
 
     /// <summary>Kwota ze znakiem — ujemna dla wydatku, dodatnia dla przychodu.</summary>
     public decimal SignedValue => Sign * Amount.Value;

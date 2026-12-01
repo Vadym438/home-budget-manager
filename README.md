@@ -9,12 +9,12 @@ i wydatków, planowania budżetu miesięcznego, wyznaczania celów oszczędnośc
 | # | Wymaganie | Realizacja |
 |---|---|---|
 | 1 | Język C# | projekty `net10.0` / `net10.0-windows`, C# 13+ |
-| 2 | Co najmniej 10 klas | 71 klas: 52 produkcyjnych (modele, warstwa danych, usługi, aplikacja) i 19 testowych |
+| 2 | Co najmniej 10 klas | **20 klas**: 18 produkcyjnych (modele, warstwa danych, usługi, aplikacja) i 2 testowe |
 | 3 | Programowanie obiektowe | dziedziczenie, abstrakcja, polimorfizm, hermetyzacja |
-| 4 | Interfejs graficzny (WinForms lub WPF) | Windows Forms — zakładki: Operacje, Budżet, Oszczędności, Raporty, Kategorie |
+| 4 | Interfejs graficzny (WinForms lub WPF) | Windows Forms — jedno okno główne z 6 zakładkami oraz 2 okna dialogowe |
 | 5 | Projekt indywidualny | wykonany samodzielnie |
 | 6 | Kontrola wersji (GitHub) | repozytorium `home-budget-manager`, gałąź `main`, gałęzie `feature/*` i pull requesty |
-| 7 | CRUD na bazie danych (preferowany SQLite) | `Microsoft.Data.Sqlite` (ADO.NET, bez Entity Framework), repozytoria CRUD |
+| 7 | CRUD na bazie danych (preferowany SQLite) | `Microsoft.Data.Sqlite` (ADO.NET, bez Entity Framework), klasa `Repository` z pełnym CRUD |
 | 8 | Niepowtarzalny temat | temat zgłoszony na forum Moodle |
 
 ## Stos technologiczny
@@ -22,7 +22,7 @@ i wydatków, planowania budżetu miesięcznego, wyznaczania celów oszczędnośc
 - C#, .NET 10 (SDK 10.0.402), `LangVersion` — najnowsza obsługiwana wersja
 - Windows Forms (`net10.0-windows`)
 - SQLite — `Microsoft.Data.Sqlite` 11.0.0, zapytania parametryzowane (`SqliteCommand.Parameters`)
-- xUnit 2.9.3 — testy jednostkowe (143 testy)
+- xUnit 2.9.3 — testy jednostkowe (19 testów)
 - Git + GitHub — kontrola wersji, gałąź główna zabezpieczona, przegląd przez pull requesty
 
 ## Struktura rozwiązania
@@ -31,36 +31,35 @@ i wydatków, planowania budżetu miesięcznego, wyznaczania celów oszczędnośc
 HomeBudgetManager/
 ├── HomeBudgetManager.sln
 ├── HomeBudgetManager.Core/            (net10.0, bez interfejsu graficznego)
-│   ├── Models/          encje domenowe (14 klas)
-│   ├── Data/            repozytoria CRUD i obsługa SQLite (10 klas)
-│   ├── Services/        reguły biznesowe i zestawienia (12 klas)
-│   └── Common/          wynik operacji, formatowanie, ścieżki, logowanie (4 klasy)
+│   ├── Models/          encje domenowe (9 klas)
+│   ├── Data/            połączenie ze schematem i cały SQL (2 klasy)
+│   ├── Services/        reguły biznesowe i zestawienia (2 klasy)
+│   └── Common/          formatowanie wartości dla interfejsu (1 klasa)
 ├── HomeBudgetManager.WinForms/        (net10.0-windows)
-│   ├── Forms/           widoki zakładek i okna dialogowe (11 klas)
-│   ├── Helpers/         formatowanie wartości i dat
-│   ├── AppServices.cs   punkt składania — tworzy bazę, repozytoria i usługi
-│   └── Program.cs       punkt wejścia aplikacji
+│   ├── Program.cs       punkt wejścia i miejsce składania zależności (1 klasa)
+│   ├── MainForm.cs      okno główne — wspólna część (1 klasa, 7 plików)
+│   ├── MainForm.*.cs    zakładki: Operacje, Budżet, Oszczędności, Portfele, Raporty, Kategorie
+│   ├── TransactionDialog.cs   okno dodawania i edycji operacji (1 klasa)
+│   └── ContributionDialog.cs  okno rejestracji wpłaty na cel (1 klasa)
 ├── HomeBudgetManager.Tests/           (net10.0, xUnit)
-│   ├── Models/          testy modeli domenowych
-│   ├── Data/            testy repozytoriów na bazie tymczasowej
-│   ├── Services/        testy usług biznesowych
-│   └── Common/          testy formatowania wartości
+│   ├── ModelTests.cs        testy modeli domenowych (1 klasa)
+│   └── RepositoryTests.cs   testy warstwy danych na bazie tymczasowej (1 klasa)
 └── data/                              (lokalna baza SQLite — poza kontrolą wersji)
 ```
 
-Podział odpowiedzialności: `Formularze → Usługi → Repozytoria → SQLite`.
+Podział odpowiedzialności: `Formularze → Usługi → Repozytorium → SQLite`.
 Interfejs graficzny nie wykonuje zapytań SQL, warstwa danych nie zna formularzy.
-Warstwa danych zwraca wynik opisany typem `OperationResult<T>` zamiast rzucać wyjątki
-do warstwy prezentacji.
+Błędy przekazywane są **wyjątkami z polskimi komunikatami** — okno główne przechwytuje je
+i pokazuje użytkownikowi w postaci `MessageBox`.
 
 ## Architektura
 
 ```mermaid
 graph TD
-    UI[WinForms: widoki i okna dialogowe] --> SVC[Core/Services: 12 usług]
-    SVC --> REP[Core/Data: repozytoria CRUD]
+    UI[WinForms: MainForm + 2 okna dialogowe] --> SVC[Core/Services: BudgetService, SavingsService]
+    SVC --> REP[Core/Data: Repository]
     REP --> DB[(SQLite: budget.db)]
-    UI -.->|AppServices| SVC
+    UI -.->|Program: punkt składania| REP
 ```
 
 Schemat dziedziczenia modeli:
@@ -72,22 +71,14 @@ classDiagram
         +Money Amount
         +int CategoryId
         +int Sign
+        +TransactionKind Kind
         +ApplyTo(Wallet)
+        +RevertFrom(Wallet)
     }
     class Expense
     class Income
     Transaction <|-- Expense
     Transaction <|-- Income
-
-    class Category {
-        <<abstrakcyjna>>
-        +string Name
-        +CategoryKind Kind
-    }
-    class ExpenseCategory
-    class IncomeCategory
-    Category <|-- ExpenseCategory
-    Category <|-- IncomeCategory
 
     class Money {
         +decimal Value
@@ -99,7 +90,47 @@ classDiagram
         +DateTime To
         +Contains(DateTime)
     }
+    class Wallet {
+        +Money Balance
+        +Apply(Money, int)
+    }
 ```
+
+## Model obiektowy — 20 klas
+
+| Klasa | Warstwa | Rola |
+|---|---|---|
+| `Transaction` (abstrakcyjna) | Models | wspólna baza transakcji, abstrakcyjne `Sign`, `Kind`, `ApplyTo`, `RevertFrom` |
+| `Expense`, `Income` | Models | dziedziczenie i polimorfizm — różny wpływ na saldo portfela |
+| `Category` | Models | kategoria przychodów lub wydatków (pole `CategoryKind`) |
+| `Money`, `Period` | Models | niezmienne typy wartościowe z walidacją |
+| `Wallet` | Models | portfel i jego bieżące saldo |
+| `SavingsGoal`, `SavingsContribution` | Models | cel oszczędnościowy i wpłata |
+| `Database` | Data | połączenie ze SQLite, schemat, kopia zapasowa, migracja wersji |
+| `Repository` | Data | cały SQL projektu w jednej klasie: CRUD dla sześciu tabel |
+| `BudgetService` | Services | podsumowanie okresu, plan kontra wykonanie, zestawienia kategorii |
+| `SavingsService` | Services | cele oszczędnościowe, wpłaty, historia |
+| `UiFormatter` | Common | formatowanie kwot, dat i procentów po polsku oraz odczyt kwot z pól tekstowych |
+| `Program` | WinForms | punkt wejścia i miejsce składania zależności |
+| `MainForm` | WinForms | okno główne z sześcioma zakładkami (klasa częściowa, 7 plików) |
+| `TransactionDialog` | WinForms | okno dialogowe dodawania i edycji operacji |
+| `ContributionDialog` | WinForms | okno dialogowe wpłaty na cel oszczędnościowy |
+| `ModelTests` | Tests | testy modeli domenowych |
+| `RepositoryTests` | Tests | testy warstwy danych na bazie tymczasowej |
+
+Oprócz klas projekt zawiera trzy typy wyliczeniowe (`CategoryKind`, `TransactionKind`,
+`WalletType`) oraz krotki (tuple) używane zamiast dodatkowych klas DTO.
+
+### Jak utrzymano małą liczbę klas
+
+- **Jedna klasa `Repository`** zamiast uogólnionego `Repository<T>` i sześciu klas pochodnych.
+- **Jedna klasa `Database`** — połączenie, schemat, kopia zapasowa i migracja wersji schematu.
+- **Dwie klasy usług** — podsumowania zwraca `BudgetService`, cele obsługuje `SavingsService`.
+- **Krotki zamiast klas DTO** — wyniki zestawień to `(Money Income, Money Expenses, …)`.
+- **`MainForm` jako klasa częściowa** — sześć zakładek w siedmiu plikach, ale wciąż jedna klasa.
+- **Błędy jako wyjątki** zamiast klasy `OperationResult<T>` — komunikaty niosą polskie opisy,
+  a okno główne je przechwytuje.
+- **Brak osobnych klas okien dialogowych** — zatwierdzone dane to zwykłe właściwości okna.
 
 ## Autor
 
@@ -122,56 +153,37 @@ Inicjalizację bazy wykonuje `Program.Main` przed uruchomieniem okna głównego.
 
 | Tabela | Zawartość |
 |---|---|
-| `categories` | kategorie przychodów i wydatków, z możliwością podkategorii (`parent_id`) |
-| `wallets` | rachunki („portfele”) i ich salda |
-| `transactions` | przychody i wydatki: kwota, kategoria, rachunek, data, opis |
+| `categories` | nazwa i rodzaj kategorii (`income` / `expense`) |
+| `wallets` | rachunki („portfele”), rodzaj i bieżące saldo |
+| `transactions` | przychody i wydatki: kwota, kategoria, portfel, data, opis |
 | `savings_goals` | cele oszczędnościowe: kwota docelowa, zgromadzona, termin |
 | `savings_contributions` | wpłaty na cele oszczędnościowe |
-| `budget_plans` | plan budżetu na miesiąc (`month` w formacie `YYYY-MM`) |
-| `budget_plan_items` | pozycje planu: kategoria i kwota planowana |
-| `recurring_payments` | cykliczne płatności (model, tabela i repozytorium gotowe) |
+| `budget_plan` | plan budżetu na miesiąc (`month` w formacie `YYYY-MM`) — klucz główny `(month, category_id)` |
 
-Wszystkie zapytania są parametryzowane, operacje na wielu tabelach (np. wpłata na cel oszczędnościowy)
-wykonywane są w jednej transakcji `BEGIN/COMMIT` z `ROLLBACK` w razie błędu.
+Wszystkie zapytania są parametryzowane, operacje na wielu tabelach (np. zapis operacji wraz
+z korektą salda portfela albo wpłata na cel oszczędnościowy) wykonywane są w jednej transakcji
+`BEGIN/COMMIT` z `ROLLBACK` w razie błędu.
 
-## Model obiektowy — najważniejsze klasy
+Przed zmianą schematu aplikacja tworzy kopię zapasową bazy (`VACUUM INTO` → `budget.db.bak`),
+a starsze tabele są usuwane i tworzone od nowa — migracja jest automatyczna.
 
-| Klasa | Warstwa | Rola |
-|---|---|---|
-| `Transaction` (abstrakcyjna) | Models | wspólna baza transakcji, abstrakcyjna metoda `ApplyTo` |
-| `Expense`, `Income` | Models | dziedziczenie i polimorfizm — różny wpływ na saldo |
-| `Category` (abstrakcyjna), `ExpenseCategory`, `IncomeCategory` | Models | kategorie przychodów i wydatków |
-| `Money`, `Period` | Models | niezmienne typy wartościowe z walidacją |
-| `Wallet` | Models | portfel i jego bieżące saldo |
-| `SavingsGoal`, `SavingsContribution` | Models | cele oszczędnościowe i wpłaty |
-| `BudgetPlan`, `BudgetPlanItem` | Models | plan budżetu miesięcznego |
-| `RecurringPayment` | Models | cykliczna płatność |
-| `Repository<T>` (abstrakcyjny) | Data | uogólniony kontrakt CRUD |
-| `TransactionRepository`, `CategoryRepository`, `WalletRepository`, `SavingsGoalRepository`, `BudgetPlanRepository`, `RecurringPaymentRepository` | Data | konkretne repozytoria |
-| `SqliteDatabase`, `SchemaManager`, `SqliteRowMapper` | Data | połączenie, transakcje, inicjalizacja schematu, mapowanie kolumn |
-| `BudgetService` | Services | podsumowanie okresu oraz plan kontra wykonanie |
-| `SavingsService` | Services | wpłaty na cele oszczędnościowe i stan realizacji |
-| `ReportService` | Services | zestawienia wydatków i przychodów według kategorii |
-| `ValidationService` | Services | walidacja kwot, kategorii, dat i tekstów |
-| `TransactionService` | Services | dodawanie, edycja i usuwanie operacji finansowych |
-| `CategoryService` | Services | słownik kategorii: dodawanie, edycja, archiwizacja |
-| `WalletService` | Services | portfele i ich salda |
-| `BudgetPlanService` | Services | zapis i odczyt planu budżetu wraz z pozycjami |
-| `BudgetSummary`, `CategorySummary`, `SavingsGoalSummary`, `CategoryReportRow` | Services | modele danych zestawień gotowe do wyświetlenia |
-| `OperationResult<T>` | Common | jednoznaczny wynik operacji zamiast wyjątków |
-| `UiFormatter` | Common | formatowanie kwot, dat i procentów po polsku |
-| `AppPaths`, `LogWriter` | Common | ścieżki plików aplikacji i zapisywanie logów |
-| `MainForm` | WinForms | okno główne z pięcioma zakładkami |
-| `TransactionListView`, `BudgetView`, `SavingsGoalView`, `ReportsView`, `CategoryView` | WinForms | widoki zakładek: operacje, budżet, oszczędności, raporty, kategorie |
-| `EditTransactionForm`, `AddContributionForm` | WinForms | okna dialogowe dodawania i edycji |
-| `AppServices` | WinForms | punkt składania — tworzy bazę, repozytoria i usługi |
+## Zakładki aplikacji
+
+| Zakładka | Zawartość |
+|---|---|
+| Operacje | lista przychodów i wydatków za miesiąc, dodawanie, edycja, usuwanie, podsumowanie okresu |
+| Budżet | planowana kwota w kolumnie do edycji, faktycznie wydane, różnica i informacja o przekroczeniu |
+| Oszczędności | cele z postępem realizacji, dodawanie i edycja celu, rejestracja wpłat, historia wpłat |
+| Portfele | słownik rachunków z rodzajem i saldem, które zmienia się wraz z operacjami |
+| Raporty | wydatki i przychody w podziale na kategorie oraz stan celów oszczędnościowych |
+| Kategorie | słownik kategorii przychodów i wydatków: dodawanie, edycja, usuwanie |
 
 ## Status realizacji
 
 - [x] Rozwiązanie, 3 projekty, konfiguracja pakietów i odwołań
-- [x] Warstwa modeli — 14 klas domenowych
-- [x] Warstwa danych — 10 klas: schemat, mapowanie i repozytoria CRUD
-- [x] Usługi biznesowe — 12 klas: budżet, oszczędności, raporty, walidacja, operacje, kategorie, portfele, plan
-- [x] Interfejs graficzny — 5 zakładek, 2 okna dialogowe, punkt składania aplikacji
-- [x] Testy jednostkowe — 143 testy modeli, repozytoriów, usług i formatowania
-- [x] Kopia zapasowa bazy danych przed zmianą schematu
+- [x] Warstwa modeli — 9 klas domenowych
+- [x] Warstwa danych — 2 klasy: schemat i cały SQL w jednym repozytorium
+- [x] Usługi biznesowe — 2 klasy: budżet i oszczędności
+- [x] Interfejs graficzny — 6 zakładek w jednym oknie, 2 okna dialogowe, punkt składania aplikacji
+- [x] Testy jednostkowe — 19 testów modeli i warstwy danych
+- [x] Kopia zapasowa bazy danych i automatyczna migracja schematu
