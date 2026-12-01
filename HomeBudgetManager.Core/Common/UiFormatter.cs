@@ -46,9 +46,6 @@ public static class UiFormatter
     /// <summary>Formatuje datę, np. <c>10.03.2026</c>.</summary>
     public static string FormatDate(DateTime date) => date.ToString("dd.MM.yyyy", Polish);
 
-    /// <summary>Formatuje datę wraz z godziną, np. <c>10.03.2026 18:30</c>.</summary>
-    public static string FormatDateTime(DateTime date) => date.ToString("dd.MM.yyyy HH:mm", Polish);
-
     /// <summary>Formatuje procent, np. <c>42,5 %</c>.</summary>
     public static string FormatPercent(decimal value) => $"{value.ToString("0.##", Polish)} %";
 
@@ -69,29 +66,13 @@ public static class UiFormatter
         }
 
         var normalized = text
-            .Replace(" ", string.Empty)
-            .Replace(" ", string.Empty)
+            .Replace("\u00A0", string.Empty)
+            .Replace("\u202F", string.Empty)
             .Replace(" ", string.Empty)
             .Replace(",", ".")
             .Trim();
 
         return decimal.TryParse(normalized, NumberStyles.Number, CultureInfo.InvariantCulture, out amount);
-    }
-
-    /// <summary>
-    /// Odczytuje kwotę zapisaną w polskiej konwencji i zwraca ją jako
-    /// <see cref="Models.Money"/>. Kwota ujemna jest dopuszczalna.
-    /// </summary>
-    public static bool TryParseMoney(string? text, out Money amount)
-    {
-        amount = Money.Zero;
-        if (!TryParseAmount(text, out var value))
-        {
-            return false;
-        }
-
-        amount = Money.Of(value);
-        return true;
     }
 
     /// <summary>Zwraca nazwę rodzaju transakcji po polsku.</summary>

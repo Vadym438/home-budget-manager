@@ -1,31 +1,37 @@
-using HomeBudgetManager.Core.Common;
-using HomeBudgetManager.WinForms.Forms;
+using HomeBudgetManager.Core.Data;
+using HomeBudgetManager.Core.Services;
 
 namespace HomeBudgetManager.WinForms;
 
-static class Program
+/// <summary>
+/// Punkt wejścia aplikacji i miejsce składania zależności.
+/// Tworzy bazę danych, repozytorium oraz usługi i uruchamia okno główne.
+/// </summary>
+internal static class Program
 {
     /// <summary>
-    ///  Punkt wejścia aplikacji.
+    /// Uruchamia aplikację okienkową.
     /// </summary>
     [STAThread]
-    static void Main()
+    private static void Main()
     {
         ApplicationConfiguration.Initialize();
 
-        AppPaths.EnsureDirectories();
-
         try
         {
-            using var services = new AppServices();
-            Application.Run(new MainForm(services));
+            var database = new Database(Database.DefaultPath);
+            database.Initialize();
+
+            var repository = new Repository(database);
+            var budget = new BudgetService(repository);
+            var savings = new SavingsService(repository);
+
+            Application.Run(new MainForm(repository, budget, savings));
         }
         catch (Exception exception)
         {
-            LogWriter.Error("Uruchomienie aplikacji nie powiodło się.", exception);
-
             MessageBox.Show(
-                "Nie udało się uruchomić aplikacji. Szczegóły znajdują się w pliku logu.",
+                "Nie udało się uruchomić aplikacji.\r\n\r\n" + exception.Message,
                 "Menedżer budżetu domowego i oszczędności",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);

@@ -9,6 +9,7 @@ public sealed class SavingsContribution
     }
 
     /// <summary>Konstruktor z danymi biznesowymi.</summary>
+    /// <exception cref="ArgumentException">Gdy kwota wpłaty nie jest dodatnia.</exception>
     public SavingsContribution(int goalId, Money amount, DateTime contributedOn, string? note = null)
     {
         ArgumentNullException.ThrowIfNull(amount);

@@ -1,60 +1,38 @@
-using HomeBudgetManager.Core.Common;
 using HomeBudgetManager.Core.Data;
 using HomeBudgetManager.Core.Models;
 
 namespace HomeBudgetManager.Core.Services;
 
 /// <summary>
-/// Usługa budżetu: podsumowanie przychodów i wydatków za okres oraz
-/// porównanie planu miesięcznego z faktycznym wykonaniem.
-/// Usługa nie wykonuje zapytań SQL — operuje wyłącznie na repozytoriach.
+/// Usługa budżetu i raportów: podsumowanie przychodów i wydatków za okres,
+/// porównanie planu miesięcznego z wykonaniem oraz zestawienie kategorii.
+/// Usługa nie wykonuje zapytań SQL — operuje wyłącznie na repozytorium.
 /// </summary>
 public sealed class BudgetService
 {
-    private readonly TransactionRepository _transactions;
-    private readonly CategoryRepository _categories;
-    private readonly BudgetPlanRepository _plans;
+    private readonly Repository _repository;
 
-    /// <summary>Tworzy usługę budżetu na podstawie repozytoriów.</summary>
-    public BudgetService(
-        TransactionRepository transactions,
-        CategoryRepository categories,
-        BudgetPlanRepository plans)
+    /// <summary>Tworzy usługę budżetu na podstawie repozytorium.</summary>
+    public BudgetService(Repository repository)
     {
-        ArgumentNullException.ThrowIfNull(transactions);
-        ArgumentNullException.ThrowIfNull(categories);
-        ArgumentNullException.ThrowIfNull(plans);
-
-        _transactions = transactions;
-        _categories = categories;
-        _plans = plans;
+        ArgumentNullException.ThrowIfNull(repository);
+        _repository = repository;
     }
 
     /// <summary>Liczy przychody, wydatki i saldo za wskazany przedział czasowy.</summary>
-    public OperationResult<BudgetSummary> GetSummary(Period period)
+    public (Money Income, Money Expenses, Money Balance, int TransactionCount) GetSummary(Period period)
     {
         ArgumentNullException.ThrowIfNull(period);
 
-        var result = _transactions.GetByPeriod(period);
-        if (!result.Success)
-        {
-            return result.PropagateError<BudgetSummary>();
-        }
-
-        var items = result.Value ?? new List<Transaction>();
-        var income = items
+        var transactions = _repository.GetTransactions(period);
+        var income = transactions
             .Where(item => item.Kind == TransactionKind.Income)
             .Sum(item => item.Amount.Value);
-        var expenses = items
+        var expenses = transactions
             .Where(item => item.Kind == TransactionKind.Expense)
             .Sum(item => item.Amount.Value);
 
-        return OperationResult<BudgetSummary>.Ok(new BudgetSummary
-        {
-            Income = Money.Of(income),
-            Expenses = Money.Of(expenses),
-            TransactionCount = items.Count
-        });
+        return (Money.Of(income), Money.Of(expenses), Money.Of(income - expenses), transactions.Count);
     }
 
     /// <summary>
@@ -63,68 +41,61 @@ public sealed class BudgetService
     /// jako przekroczenie zaplanowanej kwoty.
     /// </summary>
     /// <param name="month">Klucz miesiąca w formacie <c>RRRR-MM</c>.</param>
-    public OperationResult<IReadOnlyList<CategorySummary>> GetPlanComparison(string month)
+    public IReadOnlyList<(int CategoryId, string CategoryName, Money Planned, Money Actual)> GetPlanComparison(string month)
     {
-        if (string.IsNullOrWhiteSpace(month))
-        {
-            return OperationResult<IReadOnlyList<CategorySummary>>.Fail("Klucz miesiąca nie może być pusty.");
-        }
+        var period = Period.ForMonth(month);
+        var names = _repository.GetCategories().ToDictionary(category => category.Id, category => category.Name);
+        var planned = _repository.GetBudgetPlan(month);
 
-        Period period;
-        try
-        {
-            period = Period.ForMonth(month);
-        }
-        catch (Exception exception) when (exception is ArgumentException or FormatException)
-        {
-            return OperationResult<IReadOnlyList<CategorySummary>>.Fail("Klucz miesiąca musi mieć postać RRRR-MM.");
-        }
-
-        var categoriesResult = _categories.GetAll();
-        if (!categoriesResult.Success)
-        {
-            return categoriesResult.PropagateError<IReadOnlyList<CategorySummary>>();
-        }
-
-        var names = categoriesResult.Value!.ToDictionary(category => category.Id, category => category.Name);
-
-        var planResult = _plans.GetByMonth(month);
-        if (!planResult.Success)
-        {
-            return planResult.PropagateError<IReadOnlyList<CategorySummary>>();
-        }
-
-        var planned = planResult.Value?.Items ?? (IReadOnlyList<BudgetPlanItem>)Array.Empty<BudgetPlanItem>();
-
-        var transactionsResult = _transactions.GetByPeriod(period);
-        if (!transactionsResult.Success)
-        {
-            return transactionsResult.PropagateError<IReadOnlyList<CategorySummary>>();
-        }
-
-        var actual = transactionsResult.Value!
+        var actual = _repository.GetTransactions(period)
             .Where(item => item.Kind == TransactionKind.Expense)
             .GroupBy(item => item.CategoryId)
-            .ToDictionary(group => group.Key, group => group.Sum(item => item.Amount.Value));
+            .ToDictionary(
+                group => group.Key,
+                group => Money.Of(group.Sum(item => item.Amount.Value)));
 
-        var categoryIds = planned
-            .Select(item => item.CategoryId)
+        return planned.Keys
             .Union(actual.Keys)
             .OrderBy(id => id)
+            .Select(categoryId => (
+                CategoryId: categoryId,
+                CategoryName: names.TryGetValue(categoryId, out var name) ? name : $"Kategoria {categoryId}",
+                Planned: planned.TryGetValue(categoryId, out var plan) ? plan : Money.Zero,
+                Actual: actual.TryGetValue(categoryId, out var spent) ? spent : Money.Zero))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Zestawienie operacji danego rodzaju w podziale na kategorie wraz
+    /// z udziałem każdej kategorii w łącznej kwocie.
+    /// </summary>
+    public IReadOnlyList<(string CategoryName, Money Amount, int TransactionCount, decimal SharePercent)> GetCategoryBreakdown(
+        Period period,
+        TransactionKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+
+        var names = _repository.GetCategories().ToDictionary(category => category.Id, category => category.Name);
+
+        var rows = _repository.GetTransactions(period)
+            .Where(item => item.Kind == kind)
+            .GroupBy(item => item.CategoryId)
+            .Select(group => (
+                CategoryName: names.TryGetValue(group.Key, out var name) ? name : $"Kategoria {group.Key}",
+                Amount: Money.Of(group.Sum(item => item.Amount.Value)),
+                TransactionCount: group.Count(),
+                SharePercent: 0m))
+            .OrderByDescending(row => row.Amount.Value)
             .ToList();
 
-        var summaries = categoryIds
-            .Select(categoryId => new CategorySummary
-            {
-                CategoryId = categoryId,
-                CategoryName = names.TryGetValue(categoryId, out var name) ? name : $"Kategoria {categoryId}",
-                Planned = Money.Of(planned
-                    .Where(item => item.CategoryId == categoryId)
-                    .Sum(item => item.PlannedAmount.Value)),
-                Actual = Money.Of(actual.TryGetValue(categoryId, out var amount) ? amount : 0m)
-            })
-            .ToList();
+        var total = rows.Sum(row => row.Amount.Value);
 
-        return OperationResult<IReadOnlyList<CategorySummary>>.Ok(summaries);
+        return rows
+            .Select(row => (
+                row.CategoryName,
+                row.Amount,
+                row.TransactionCount,
+                total > 0m ? Math.Round(row.Amount.Value / total * 100m, 2) : 0m))
+            .ToList();
     }
 }
