@@ -24,6 +24,45 @@ public sealed class SavingsService
     }
 
     /// <summary>
+    /// Tworzy nowy cel oszczędnościowy.
+    /// </summary>
+    /// <param name="name">Nazwa celu — wymagana.</param>
+    /// <param name="targetAmount">Kwota docelowa — musi być większa od zera.</param>
+    /// <param name="deadline">Opcjonalny termin realizacji celu.</param>
+    /// <param name="walletId">Opcjonalny portfel, z którego pochodzą wpłaty.</param>
+    public OperationResult<SavingsGoal> AddGoal(
+        string name,
+        Money targetAmount,
+        DateTime? deadline = null,
+        int? walletId = null)
+    {
+        var nameResult = _validation.ValidateText(name, required: true, maxLength: 120);
+        if (!nameResult.Success)
+        {
+            return nameResult.PropagateError<SavingsGoal>();
+        }
+
+        if (targetAmount is null)
+        {
+            return OperationResult<SavingsGoal>.Fail("Kwota docelowa jest wymagana.");
+        }
+
+        if (targetAmount.Value <= 0m)
+        {
+            return OperationResult<SavingsGoal>.Fail("Kwota docelowa musi być większa od zera.");
+        }
+
+        var goal = new SavingsGoal(nameResult.Value!, targetAmount, deadline, walletId);
+        var result = _goals.Insert(goal);
+        if (!result.Success)
+        {
+            return result.PropagateError<SavingsGoal>();
+        }
+
+        return OperationResult<SavingsGoal>.Ok(result.Value!);
+    }
+
+    /// <summary>
     /// Zapisuje wpłatę na cel oszczędnościowy i zwraca zaktualizowany stan celu.
     /// </summary>
     /// <param name="goalId">Identyfikator celu.</param>
@@ -54,14 +93,14 @@ public sealed class SavingsService
         var noteResult = _validation.ValidateText(note, required: false, maxLength: 500);
         if (!noteResult.Success)
         {
-            return OperationResult<SavingsGoal>.Fail(noteResult.DescribeError());
+            return noteResult.PropagateError<SavingsGoal>();
         }
 
         var contribution = new SavingsContribution(goalId, amount, contributedOn, noteResult.Value);
         var result = _goals.AddContribution(contribution);
         if (!result.Success)
         {
-            return OperationResult<SavingsGoal>.Fail(result.DescribeError());
+            return result.PropagateError<SavingsGoal>();
         }
 
         return OperationResult<SavingsGoal>.Ok(result.Value!);
@@ -76,7 +115,7 @@ public sealed class SavingsService
         var result = _goals.GetAll();
         if (!result.Success)
         {
-            return OperationResult<IReadOnlyList<SavingsGoalSummary>>.Fail(result.DescribeError());
+            return result.PropagateError<IReadOnlyList<SavingsGoalSummary>>();
         }
 
         var summaries = result.Value!
@@ -93,7 +132,7 @@ public sealed class SavingsService
         var result = _goals.GetById(goalId);
         if (!result.Success)
         {
-            return OperationResult<SavingsGoalSummary>.Fail(result.DescribeError());
+            return result.PropagateError<SavingsGoalSummary>();
         }
 
         if (result.Value is null)
@@ -110,7 +149,7 @@ public sealed class SavingsService
         var result = _goals.GetContributions(goalId);
         if (!result.Success)
         {
-            return OperationResult<IReadOnlyList<SavingsContribution>>.Fail(result.DescribeError());
+            return result.PropagateError<IReadOnlyList<SavingsContribution>>();
         }
 
         return OperationResult<IReadOnlyList<SavingsContribution>>.Ok(result.Value ?? new List<SavingsContribution>());

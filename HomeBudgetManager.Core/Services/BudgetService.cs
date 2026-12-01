@@ -38,7 +38,7 @@ public sealed class BudgetService
         var result = _transactions.GetByPeriod(period);
         if (!result.Success)
         {
-            return OperationResult<BudgetSummary>.Fail(result.DescribeError());
+            return result.PropagateError<BudgetSummary>();
         }
 
         var items = result.Value ?? new List<Transaction>();
@@ -83,7 +83,7 @@ public sealed class BudgetService
         var categoriesResult = _categories.GetAll();
         if (!categoriesResult.Success)
         {
-            return OperationResult<IReadOnlyList<CategorySummary>>.Fail(categoriesResult.DescribeError());
+            return categoriesResult.PropagateError<IReadOnlyList<CategorySummary>>();
         }
 
         var names = categoriesResult.Value!.ToDictionary(category => category.Id, category => category.Name);
@@ -91,7 +91,7 @@ public sealed class BudgetService
         var planResult = _plans.GetByMonth(month);
         if (!planResult.Success)
         {
-            return OperationResult<IReadOnlyList<CategorySummary>>.Fail(planResult.DescribeError());
+            return planResult.PropagateError<IReadOnlyList<CategorySummary>>();
         }
 
         var planned = planResult.Value?.Items ?? (IReadOnlyList<BudgetPlanItem>)Array.Empty<BudgetPlanItem>();
@@ -99,7 +99,7 @@ public sealed class BudgetService
         var transactionsResult = _transactions.GetByPeriod(period);
         if (!transactionsResult.Success)
         {
-            return OperationResult<IReadOnlyList<CategorySummary>>.Fail(transactionsResult.DescribeError());
+            return transactionsResult.PropagateError<IReadOnlyList<CategorySummary>>();
         }
 
         var actual = transactionsResult.Value!

@@ -46,4 +46,18 @@ public sealed class OperationResult<T>
     public string DescribeError() => SqliteErrorCode.HasValue
         ? $"{ErrorMessage} (kod SQLite: {SqliteErrorCode.Value})"
         : ErrorMessage ?? "Nieznany błąd.";
+
+    /// <summary>
+    /// Przenosi niepowodzenie na wynik innego typu, zachowując komunikat
+    /// oraz kod błędu SQLite. Pozwala warstwom usług przekazywać błędy
+    /// bez utraty szczegółów.
+    /// </summary>
+    /// <typeparam name="TTo">Typ wartości zwracanej przez operację docelową.</typeparam>
+    public OperationResult<TTo> PropagateError<TTo>()
+    {
+        var message = ErrorMessage ?? "Nieznany błąd.";
+        return SqliteErrorCode.HasValue
+            ? OperationResult<TTo>.Fail(message, SqliteErrorCode.Value)
+            : OperationResult<TTo>.Fail(message);
+    }
 }

@@ -54,13 +54,13 @@ public sealed class ReportService
         var transactionsResult = _transactions.GetByPeriod(period);
         if (!transactionsResult.Success)
         {
-            return OperationResult<IReadOnlyList<CategoryReportRow>>.Fail(transactionsResult.DescribeError());
+            return transactionsResult.PropagateError<IReadOnlyList<CategoryReportRow>>();
         }
 
         var categoriesResult = _categories.GetByKind(categoryKind);
         if (!categoriesResult.Success)
         {
-            return OperationResult<IReadOnlyList<CategoryReportRow>>.Fail(categoriesResult.DescribeError());
+            return categoriesResult.PropagateError<IReadOnlyList<CategoryReportRow>>();
         }
 
         var names = categoriesResult.Value!.ToDictionary(category => category.Id, category => category.Name);
