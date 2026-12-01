@@ -1,3 +1,4 @@
+using HomeBudgetManager.Core.Common;
 using Microsoft.Data.Sqlite;
 
 namespace HomeBudgetManager.Core.Data;
@@ -23,11 +24,22 @@ public sealed class SchemaManager
     /// <summary>
     /// Tworzy tabele (jeśli nie istnieją), ustawia wersję schematu
     /// i uzupełnia bazę podstawowymi kategoriami.
+    /// Przed zmianą wersji schematu tworzona jest kopia zapasowa bazy.
     /// </summary>
     public void Initialize()
     {
+        // Czy plik bazy istniał przed otwarciem połączenia — przy pierwszym
+        // uruchomieniu nie ma czego kopiować.
+        var existedBefore = File.Exists(_database.DatabasePath);
+
         using var connection = _database.OpenConnection();
         using var command = connection.CreateCommand();
+
+        if (existedBefore && ReadSchemaVersion(connection) < CurrentSchemaVersion)
+        {
+            CreateBackup(connection);
+        }
+
         command.CommandText = SchemaSql;
         command.ExecuteNonQuery();
 
@@ -35,6 +47,48 @@ public sealed class SchemaManager
         command.ExecuteNonQuery();
 
         SeedCategories(connection);
+    }
+
+    /// <summary>Odczytuje wersję schematu zapisaną w <c>PRAGMA user_version</c>.</summary>
+    private static int ReadSchemaVersion(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Tworzy kopię zapasową bazy danych przed zmianą schematu.
+    /// Kopia jest spójna dzięki poleceniu <c>VACUUM INTO</c>,
+    /// które przenosi dane do nowego pliku wraz z oczyszczoną bazą.
+    /// </summary>
+    private void CreateBackup(SqliteConnection connection)
+    {
+        var backupPath = _database.DatabasePath + ".bak";
+        if (!File.Exists(_database.DatabasePath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(backupPath))
+            {
+                File.Delete(backupPath);
+            }
+
+            using var command = connection.CreateCommand();
+            command.CommandText = $"VACUUM INTO '{backupPath.Replace("'", "''")}';";
+            command.ExecuteNonQuery();
+        }
+        catch (SqliteException exception)
+        {
+            LogWriter.Error("Utworzenie kopii zapasowej bazy danych nie powiodło się.", exception);
+        }
+        catch (IOException exception)
+        {
+            LogWriter.Error("Zapis kopii zapasowej bazy danych nie powiódł się.", exception);
+        }
     }
 
     /// <summary>Definicja tabel bazy danych.</summary>

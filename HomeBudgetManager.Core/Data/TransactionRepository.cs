@@ -7,6 +7,7 @@ namespace HomeBudgetManager.Core.Data;
 /// <summary>
 /// Repozytorium transakcji. Mapowanie wiersza na obiekt odtwarza konkretny typ
 /// (<see cref="Expense"/> lub <see cref="Income"/>) na podstawie kolumny <c>type</c>.
+/// Każda zmiana operacji koryguje saldo powiązanego portfela w tej samej transakcji.
 /// </summary>
 public sealed class TransactionRepository : Repository<Transaction>
 {
@@ -37,6 +38,121 @@ public sealed class TransactionRepository : Repository<Transaction>
                note = @note
          WHERE id = @id;
         """;
+
+    /// <summary>
+    /// Dodaje operację i — gdy wskazano portfel — koryguje jego saldo
+    /// w tej samej transakcji bazy danych.
+    /// </summary>
+    public override OperationResult<Transaction> Insert(Transaction entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        try
+        {
+            using var connection = Database.OpenConnection();
+            using var transaction = connection.BeginTransaction();
+
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = InsertSql;
+                BindInsert(command, entity);
+                command.ExecuteNonQuery();
+            }
+
+            entity.Id = (int)Database.GetLastInsertRowId(connection);
+            AdjustBalance(connection, transaction, entity.WalletId, entity.SignedValue);
+
+            transaction.Commit();
+            return OperationResult<Transaction>.Ok(entity);
+        }
+        catch (SqliteException exception)
+        {
+            LogWriter.Error("Dodanie operacji nie powiodło się.", exception);
+            return OperationResult<Transaction>.Fail(exception);
+        }
+    }
+
+    /// <summary>
+    /// Aktualizuje operację i koryguje saldo portfela o różnicę między
+    /// poprzednią a nową wartością operacji.
+    /// </summary>
+    public override OperationResult<Transaction> Update(Transaction entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        try
+        {
+            using var connection = Database.OpenConnection();
+            using var transaction = connection.BeginTransaction();
+
+            var stored = ReadStored(connection, transaction, entity.Id);
+            if (stored is null)
+            {
+                transaction.Rollback();
+                return OperationResult<Transaction>.Fail($"Nie znaleziono operacji o identyfikatorze {entity.Id}.");
+            }
+
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = UpdateSql;
+                BindUpdate(command, entity);
+                command.ExecuteNonQuery();
+            }
+
+            if (stored.WalletId == entity.WalletId)
+            {
+                AdjustBalance(connection, transaction, entity.WalletId, entity.SignedValue - stored.SignedValue);
+            }
+            else
+            {
+                AdjustBalance(connection, transaction, stored.WalletId, -stored.SignedValue);
+                AdjustBalance(connection, transaction, entity.WalletId, entity.SignedValue);
+            }
+
+            transaction.Commit();
+            return OperationResult<Transaction>.Ok(entity);
+        }
+        catch (SqliteException exception)
+        {
+            LogWriter.Error("Aktualizacja operacji nie powiodła się.", exception);
+            return OperationResult<Transaction>.Fail(exception);
+        }
+    }
+
+    /// <summary>Usuwa operację i cofa jej wpływ na saldo portfela.</summary>
+    public override OperationResult<bool> Delete(int id)
+    {
+        try
+        {
+            using var connection = Database.OpenConnection();
+            using var transaction = connection.BeginTransaction();
+
+            var stored = ReadStored(connection, transaction, id);
+            if (stored is null)
+            {
+                transaction.Rollback();
+                return OperationResult<bool>.Ok(false);
+            }
+
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = "DELETE FROM transactions WHERE id = @id;";
+                command.Parameters.AddWithValue("@id", id);
+                command.ExecuteNonQuery();
+            }
+
+            AdjustBalance(connection, transaction, stored.WalletId, -stored.SignedValue);
+
+            transaction.Commit();
+            return OperationResult<bool>.Ok(true);
+        }
+        catch (SqliteException exception)
+        {
+            LogWriter.Error("Usunięcie operacji nie powiodło się.", exception);
+            return OperationResult<bool>.Fail(exception);
+        }
+    }
 
     /// <summary>Odczytuje operacje z wybranego przedziału czasowego.</summary>
     public OperationResult<IReadOnlyList<Transaction>> GetByPeriod(Period period)
@@ -144,4 +260,54 @@ public sealed class TransactionRepository : Repository<Transaction>
 
     /// <inheritdoc />
     protected override int GetId(Transaction entity) => entity.Id;
+
+    /// <summary>
+    /// Dodaje kwotę ze znakiem do salda portfela. Kwota ujemna zmniejsza saldo.
+    /// </summary>
+    private static void AdjustBalance(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        int? walletId,
+        decimal delta)
+    {
+        if (!walletId.HasValue || delta == 0m)
+        {
+            return;
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE wallets SET balance = balance + @delta WHERE id = @id;";
+        command.Parameters.AddWithValue("@delta", (double)delta);
+        command.Parameters.AddWithValue("@id", walletId.Value);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Odczytuje zapisane dane operacji — potrzebne do wyliczenia różnicy salda.
+    /// </summary>
+    private static StoredTransaction? ReadStored(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        int id)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT type, amount, wallet_id FROM transactions WHERE id = @id;";
+        command.Parameters.AddWithValue("@id", id);
+
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            return null;
+        }
+
+        var sign = reader.GetText("type") == "income" ? 1 : -1;
+        var amount = reader.GetDecimal("amount");
+
+        return new StoredTransaction(sign * amount, reader.GetNullableInt32("wallet_id"));
+    }
+
+    /// <summary>Dane operacji odczytane z bazy — używane przy korekcie salda.</summary>
+    private sealed record StoredTransaction(decimal SignedValue, int? WalletId);
 }
