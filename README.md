@@ -9,7 +9,7 @@ i wydatków, planowania budżetu miesięcznego, wyznaczania celów oszczędnośc
 | # | Wymaganie | Realizacja |
 |---|---|---|
 | 1 | Język C# | projekty `net10.0` / `net10.0-windows`, C# 13+ |
-| 2 | Co najmniej 10 klas | 34 klasy: 28 produkcyjnych (modele, warstwa danych, aplikacja) i 6 testowych |
+| 2 | Co najmniej 10 klas | 47 klas: 36 produkcyjnych (modele, warstwa danych, usługi, aplikacja) i 11 testowych |
 | 3 | Programowanie obiektowe | dziedziczenie, abstrakcja, polimorfizm, hermetyzacja |
 | 4 | Interfejs graficzny (WinForms lub WPF) | Windows Forms — zakładki: Operacje, Budżet, Oszczędności, Raporty, Kategorie |
 | 5 | Projekt indywidualny | wykonany samodzielnie |
@@ -22,7 +22,7 @@ i wydatków, planowania budżetu miesięcznego, wyznaczania celów oszczędnośc
 - C#, .NET 10 (SDK 10.0.402), `LangVersion` — najnowsza obsługiwana wersja
 - Windows Forms (`net10.0-windows`)
 - SQLite — `Microsoft.Data.Sqlite` 11.0.0, zapytania parametryzowane (`SqliteCommand.Parameters`)
-- xUnit 2.9.3 — testy jednostkowe (52 testy)
+- xUnit 2.9.3 — testy jednostkowe (93 testy)
 - Git + GitHub — kontrola wersji, gałąź główna zabezpieczona, przegląd przez pull requesty
 
 ## Struktura rozwiązania
@@ -33,13 +33,16 @@ HomeBudgetManager/
 ├── HomeBudgetManager.Core/            (net10.0, bez interfejsu graficznego)
 │   ├── Models/          encje domenowe (14 klas)
 │   ├── Data/            repozytoria CRUD i obsługa SQLite (9 klas)
-│   ├── Common/          wynik operacji, ścieżki aplikacji, logowanie (3 klasy)
-│   └── Services/        reguły biznesowe i walidacja (do uzupełnienia)
+│   ├── Services/        reguły biznesowe i zestawienia (8 klas)
+│   └── Common/          wynik operacji, ścieżki aplikacji, logowanie (3 klasy)
 ├── HomeBudgetManager.WinForms/        (net10.0-windows)
 │   ├── Forms/           formularze aplikacji
 │   ├── Controls/        kontrolki pomocnicze (do uzupełnienia)
 │   └── Helpers/         formatowanie wartości i dat (do uzupełnienia)
 ├── HomeBudgetManager.Tests/           (net10.0, xUnit)
+│   ├── Models/          testy modeli domenowych
+│   ├── Data/            testy repozytoriów na bazie tymczasowej
+│   └── Services/        testy usług biznesowych
 └── data/                              (lokalna baza SQLite — poza kontrolą wersji)
 ```
 
@@ -92,6 +95,11 @@ wykonywane są w jednej transakcji `BEGIN/COMMIT` z `ROLLBACK` w razie błędu.
 | `Repository<T>` (abstrakcyjny) | Data | uogólniony kontrakt CRUD |
 | `TransactionRepository`, `CategoryRepository`, `WalletRepository`, `SavingsGoalRepository`, `BudgetPlanRepository` | Data | konkretne repozytoria |
 | `SqliteDatabase`, `SchemaManager`, `SqliteRowMapper` | Data | połączenie, transakcje, inicjalizacja schematu, mapowanie kolumn |
+| `BudgetService` | Services | podsumowanie okresu oraz plan kontra wykonanie |
+| `SavingsService` | Services | wpłaty na cele oszczędnościowe i stan realizacji |
+| `ReportService` | Services | zestawienia wydatków i przychodów według kategorii |
+| `ValidationService` | Services | walidacja kwot, kategorii, dat i tekstów |
+| `BudgetSummary`, `CategorySummary`, `SavingsGoalSummary`, `CategoryReportRow` | Services | modele danych zestawień gotowe do wyświetlenia |
 | `OperationResult<T>` | Common | jednoznaczny wynik operacji zamiast wyjątków |
 | `AppPaths`, `LogWriter` | Common | ścieżki plików aplikacji i zapisywanie logów |
 | `MainForm` | WinForms | interfejs graficzny |
@@ -102,6 +110,7 @@ wykonywane są w jednej transakcji `BEGIN/COMMIT` z `ROLLBACK` w razie błędu.
 - [x] Szkielet interfejsu graficznego (zakładki główne)
 - [x] Warstwa modeli — 14 klas domenowych
 - [x] Warstwa danych — 9 klas: schemat, mapowanie i repozytoria CRUD
-- [x] Testy jednostkowe — 52 testy modeli i repozytoriów
-- [ ] Usługi biznesowe i raporty
+- [x] Usługi biznesowe — 8 klas: budżet, oszczędności, raporty, walidacja
+- [x] Testy jednostkowe — 93 testy modeli, repozytoriów i usług
 - [ ] Formularze: operacje, budżet, oszczędności, raporty, kategorie
+- [ ] Repożytorium cyklicznych płatności

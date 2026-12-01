@@ -326,14 +326,14 @@ public class RepositoryTests
     }
 
     [Fact]
-    public void Odczyt_planu_dla_nieistniejacego_miesiaca_kończy_sie_błędem()
+    public void Odczyt_planu_dla_nieistniejacego_miesiaca_zwraca_pusty_wynik()
     {
         using var database = new TestDatabase();
         var repository = new BudgetPlanRepository(database.Database);
 
         var result = repository.GetByMonth("2099-12");
 
-        Assert.False(result.Success);
-        Assert.Contains("2099-12", result.ErrorMessage);
+        Assert.True(result.Success);
+        Assert.Null(result.Value);
     }
 }
