@@ -108,7 +108,11 @@ public sealed class BudgetPlanRepository : Repository<BudgetPlan>
         return OperationResult<BudgetPlan?>.Ok(plan);
     }
 
-    /// <summary>Odczytuje plan budżetu na wskazany miesiąc wraz z pozycjami.</summary>
+    /// <summary>
+    /// Odczytuje plan budżetu na wskazany miesiąc wraz z pozycjami.
+    /// Brak planu nie jest błędem — wynik kończy się wtedy powodzeniem
+    /// bez wartości.
+    /// </summary>
     public OperationResult<BudgetPlan?> GetByMonth(string month)
     {
         if (string.IsNullOrWhiteSpace(month))
@@ -133,7 +137,7 @@ public sealed class BudgetPlanRepository : Repository<BudgetPlan>
 
             if (plan is null)
             {
-                return OperationResult<BudgetPlan?>.Fail($"Nie znaleziono planu na miesiąc {month}.");
+                return OperationResult<BudgetPlan?>.Ok(null);
             }
 
             LoadItems(connection, plan);
@@ -144,6 +148,28 @@ public sealed class BudgetPlanRepository : Repository<BudgetPlan>
             LogWriter.Error("Odczyt planu budżetu nie powiódł się.", exception);
             return OperationResult<BudgetPlan?>.Fail(exception);
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// W przeciwieństwie do metody bazowej wczytuje również pozycje planu,
+    /// aby każdy zwrócony plan był kompletny.
+    /// </remarks>
+    public override OperationResult<IReadOnlyList<BudgetPlan>> GetAll()
+    {
+        var result = base.GetAll();
+        if (!result.Success || result.Value is null)
+        {
+            return result;
+        }
+
+        using var connection = Database.OpenConnection();
+        foreach (var plan in result.Value)
+        {
+            LoadItems(connection, plan);
+        }
+
+        return result;
     }
 
     /// <inheritdoc />
