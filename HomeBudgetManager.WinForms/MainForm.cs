@@ -45,6 +45,25 @@ public partial class MainForm : Form
         BuildWalletsTab();
         BuildReportsTab();
         BuildCategoriesTab();
+
+        _tabs.SelectedIndexChanged += (_, _) => RefreshActiveTab();
+    }
+
+    /// <summary>
+    /// Odświeża dane zakładki, na którą użytkownik przejrzal. Bez tego
+    /// lista portfeli w formularzu operacji pozostawałaby nieaktualna
+    /// po dodaniu portfela w zakładce „Portfele”.
+    /// </summary>
+    private void RefreshActiveTab()
+    {
+        if (_tabs.SelectedIndex == 0)
+        {
+            Execute("Nie udało się odświeżyć listy operacji", RefreshOperations);
+        }
+        else if (_tabs.SelectedIndex == 3)
+        {
+            Execute("Nie udało się odświeżyć listy portfeli", RefreshWallets);
+        }
     }
 
     /// <summary>

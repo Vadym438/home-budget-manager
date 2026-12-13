@@ -116,6 +116,7 @@ public partial class MainForm
 
         ClearWalletForm();
         RefreshWallets();
+        FillOperationWallets();
     }
 
     /// <summary>Zapisuje zmiany wybranego portfela.</summary>
@@ -139,6 +140,7 @@ public partial class MainForm
 
         _repository.UpdateWallet(wallet);
         RefreshWallets();
+        FillOperationWallets();
     }
 
     /// <summary>Przygotowuje formularz do wpisania nowego portfela.</summary>
@@ -171,6 +173,7 @@ public partial class MainForm
         _repository.DeleteWallet(wallet.Id);
         ClearWalletForm();
         RefreshWallets();
+        FillOperationWallets();
     }
 
     /// <summary>Wybrany portfel z tabeli albo <c>null</c>.</summary>

@@ -18,6 +18,7 @@ public partial class MainForm
     private ComboBox _operationsKind = null!;
     private ComboBox _operationsCategory = null!;
     private ComboBox _operationsWallet = null!;
+    private readonly List<int> _operationsWalletIds = new();
     private TextBox _operationsAmount = null!;
     private TextBox _operationsDescription = null!;
     private DateTimePicker _operationsDate = null!;
@@ -106,6 +107,10 @@ public partial class MainForm
     {
         var (from, to) = Repository.MonthRange(_operationsMonth.Value);
 
+        // Lista portfeli musi być aktualna, zanim tabela wskaże wybraną operację —
+        // inaczej wczytanie wiersza nie ustawi właściwego portfela.
+        FillOperationWallets();
+
         var names = new Dictionary<int, string>();
         foreach (var category in _repository.GetCategories())
         {
@@ -150,18 +155,30 @@ public partial class MainForm
         }
     }
 
-    /// <summary>Wczytuje do listy portfele.</summary>
+    /// <summary>Wczytuje do listy portfele — z uwzględnieniem zmian zapisanych w bazie.</summary>
     private void FillOperationWallets()
     {
+        var selectedId = SelectedWalletId();
+
         _operationsWallet.Items.Clear();
+        _operationsWalletIds.Clear();
         _operationsWallet.Items.Add("(bez portfela)");
 
         foreach (var wallet in _repository.GetWallets())
         {
-            _operationsWallet.Items.Add(wallet);
+            _operationsWallet.Items.Add($"{wallet.Name} ({UiFormatter.FormatWalletType(wallet.Type)})");
+            _operationsWalletIds.Add(wallet.Id);
         }
 
-        _operationsWallet.SelectedIndex = 0;
+        var index = selectedId.HasValue ? _operationsWalletIds.IndexOf(selectedId.Value) + 1 : 0;
+        _operationsWallet.SelectedIndex = index > 0 && index < _operationsWallet.Items.Count ? index : 0;
+    }
+
+    /// <summary>Identyfikator wybranego portfela albo <c>null</c>, gdy wybrano „bez portfela”.</summary>
+    private int? SelectedWalletId()
+    {
+        var index = _operationsWallet.SelectedIndex - 1;
+        return index >= 0 && index < _operationsWalletIds.Count ? _operationsWalletIds[index] : null;
     }
 
     /// <summary>Wczytuje wybraną operację do formularza.</summary>
@@ -185,12 +202,12 @@ public partial class MainForm
             }
         }
 
-        for (var index = 1; index < _operationsWallet.Items.Count; index++)
+        if (transaction.WalletId.HasValue)
         {
-            if (_operationsWallet.Items[index] is Wallet wallet && wallet.Id == transaction.WalletId)
+            var walletIndex = _operationsWalletIds.IndexOf(transaction.WalletId.Value);
+            if (walletIndex >= 0)
             {
-                _operationsWallet.SelectedIndex = index;
-                break;
+                _operationsWallet.SelectedIndex = walletIndex + 1;
             }
         }
 
@@ -283,9 +300,7 @@ public partial class MainForm
         }
 
         var kind = _operationsKind.SelectedIndex == 1 ? TransactionKind.Income : TransactionKind.Expense;
-        var walletId = _operationsWallet.SelectedIndex > 0 && _operationsWallet.SelectedItem is Wallet wallet
-            ? wallet.Id
-            : (int?)null;
+        var walletId = SelectedWalletId();
 
         return kind == TransactionKind.Income
             ? new Income(Money.Of(amount), category.Id, _operationsDate.Value.Date, _operationsDescription.Text.Trim(), walletId)
